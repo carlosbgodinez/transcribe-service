@@ -1,0 +1,14 @@
+.git
+.gitignore
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+*.tmp
+*.mp4
+*.wav
+*.avi
+*.mov
+venv/
+.env
