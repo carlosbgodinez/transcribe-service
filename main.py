@@ -1,8 +1,10 @@
-from flask import jsonify, make_response
+from flask import jsonify, make_response, request
 import functions_framework, tempfile, os, whisper
 from datetime import datetime
+from google.cloud import storage  # Cliente de GCS
 
 MAX_FILE_SIZE = 32 * 1024 * 1024
+BUCKET_NAME = "valtre-test"  # Cambia por el nombre de tu bucket
 
 @functions_framework.http
 def transcribe_http(request):
@@ -32,8 +34,24 @@ def transcribe_http(request):
                     file.seek(0, os.SEEK_END)
                     size = file.tell()
                     file.seek(0)
+
                     if size > MAX_FILE_SIZE:
-                        response = make_response(jsonify({"error": "File too large. Max 32MB allowed"}), 400)
+                        # 🚨 Nuevo: esperar correo electrónico
+                        email = request.form.get("email")
+                        if not email:
+                            response = make_response(jsonify({"error": "File too large. Max 32MB allowed. Email required"}), 400)
+                        else:
+                            # 🚨 Nuevo: subir archivo a GCS
+                            storage_client = storage.Client()
+                            bucket = storage_client.bucket(BUCKET_NAME)
+                            blob = bucket.blob(file.filename)
+                            blob.upload_from_file(file, content_type=file.content_type)
+
+                            response = make_response(jsonify({
+                                "message": f"File too large, uploaded to GCS for async processing",
+                                "email": email,
+                                "gcs_path": f"gs://{BUCKET_NAME}/{file.filename}"
+                            }), 200)
                     else:
                         print("Inicio:", file.filename, datetime.now())
                         result = None
@@ -58,7 +76,7 @@ def transcribe_http(request):
                         print("Fin:", file.filename, datetime.now())
                         response = make_response(jsonify({"message": result["text"]}), 200)
 
-        # Agregar encabezados CORS a todas las respuestas
+        # Agregar encabezados CORS
         response.headers.add("Access-Control-Allow-Origin", "*")
         response.headers.add("Access-Control-Allow-Headers", "Content-Type")
         response.headers.add("Access-Control-Allow-Methods", "POST, OPTIONS")

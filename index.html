@@ -23,11 +23,42 @@
           <label for="file" class="form-label">Selecciona un archivo (mkv, mp4, wav, mp3)</label>
           <input class="form-control" type="file" id="file" name="file" required>
         </div>
-        <button type="submit" class="btn btn-success">Subir y Transcribir</button>
+        <button type="submit" id="submitBtn" class="btn btn-success">
+          <span id="btnText">Subir y Transcribir</span>
+          <span id="btnSpinner" class="spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+        </button>
       </form>
       <hr>
       <div id="result" class="alert mt-3 d-none"></div>
+      <div id="spinner" class="text-center mt-3 d-none">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">Procesando...</span>
+        </div>
+        <p class="mt-2">Procesando archivo...</p>
+      </div>
     </div>
+  </div>
+</div>
+
+<!-- Modal Bootstrap -->
+<div class="modal fade" id="emailModal" tabindex="-1" aria-labelledby="emailModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <form id="emailForm" class="modal-content">
+      <div class="modal-header bg-warning">
+        <h5 class="modal-title" id="emailModalLabel">Archivo demasiado grande</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p>El archivo excede los 32 MB. Ingresa tu correo electrónico para subirlo a GCS:</p>
+        <input type="email" id="userEmail" class="form-control" placeholder="tu_correo@example.com" required>
+      </div>
+      <div class="modal-footer">
+        <button type="submit" class="btn btn-primary">
+          <span id="emailBtnText">Enviar</span>
+          <span id="emailBtnSpinner" class="spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+        </button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -35,6 +66,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 $(document).ready(function(){
+  let lastFile = null; // Guardar archivo si es demasiado grande
+
   $("#uploadForm").on("submit", function(e){
     e.preventDefault();
     var fileInput = $("#file")[0];
@@ -43,10 +76,15 @@ $(document).ready(function(){
     var formData = new FormData();
     formData.append("file", fileInput.files[0]);
 
-    // Mostrar spinner
-    $("#result").removeClass("d-none alert-success alert-danger")
-                .addClass("alert-info")
-                .text("Procesando archivo...");
+    // Guardar referencia del archivo
+    lastFile = fileInput.files[0];
+
+    // Mostrar spinner y limpiar input file
+    $("#btnSpinner").removeClass("d-none");
+    $("#btnText").text("Procesando...");
+    $("#spinner").removeClass("d-none");
+    $("#result").addClass("d-none");
+    $("#file").val(""); // 🚨 Limpia el campo de selección
 
     $.ajax({
       url: "http://127.0.0.1:8080/",
@@ -55,19 +93,66 @@ $(document).ready(function(){
       processData: false,
       contentType: false,
       success: function(data){
-        $("#result").removeClass("alert-info alert-danger")
-                    .addClass("alert-success")
+        $("#btnSpinner").addClass("d-none");
+        $("#btnText").text("Subir y Transcribir");
+        $("#spinner").addClass("d-none");
+        $("#result").removeClass("d-none alert-danger")
+                    .addClass("alert alert-success")
                     .text("Transcripción: " + data.message);
       },
       error: function(xhr){
+        $("#btnSpinner").addClass("d-none");
+        $("#btnText").text("Subir y Transcribir");
+        $("#spinner").addClass("d-none");
+
         let errorMsg = "Error desconocido";
-        console.log(xhr);
         if (xhr.responseJSON && xhr.responseJSON.error) {
           errorMsg = xhr.responseJSON.error;
         }
-        $("#result").removeClass("alert-info alert-success")
-                    .addClass("alert-danger")
-                    .text("Error: " + errorMsg);
+
+        if (errorMsg.includes("File too large")) {
+          var emailModal = new bootstrap.Modal(document.getElementById('emailModal'));
+          emailModal.show();
+        } else {
+          $("#result").removeClass("d-none alert-success")
+                      .addClass("alert alert-danger")
+                      .text("Error: " + errorMsg);
+        }
+      }
+    });
+  });
+
+  // Acción al enviar correo desde el modal
+  $("#emailForm").on("submit", function(e){
+    e.preventDefault();
+    var email = $("#userEmail").val();
+    if (!email || !lastFile) return;
+
+    var formData = new FormData();
+    formData.append("file", lastFile);
+    formData.append("email", email);
+
+    // Mostrar spinner en botón del modal
+    $("#emailBtnSpinner").removeClass("d-none");
+    $("#emailBtnText").text("Procesando...");
+
+    $.ajax({
+      url: "http://127.0.0.1:8080/",
+      type: "POST",
+      data: formData,
+      processData: false,
+      contentType: false,
+      success: function(data){
+        $("#emailBtnSpinner").addClass("d-none");
+        $("#emailBtnText").text("Enviar");
+        alert("Archivo subido a GCS. Te notificaremos en: " + data.email);
+        var emailModal = bootstrap.Modal.getInstance(document.getElementById('emailModal'));
+        emailModal.hide();
+      },
+      error: function(xhr){
+        $("#emailBtnSpinner").addClass("d-none");
+        $("#emailBtnText").text("Enviar");
+        alert("Error al subir a GCS: " + (xhr.responseJSON?.error || "desconocido"));
       }
     });
   });
